@@ -1,12 +1,35 @@
 (async () => {
+  // The slider: every face melts into the next, wherever the ball is
   const PARTS = [
-    ['You know nobody.', 'Neither does anyone else.', 'M66 80h.1M134 80h.1', 'M70 136h60', 0],
-    ['We break the ice.', 'Awkward for one minute. Then somebody says something ridiculous.', 'M54 68l22 22M76 68l-22 22M124 68l22 22M146 68l-22 22', 'M64 126q36 26 74 -4', 0],
-    ['The games get silly.', 'A new one every 20 to 30 minutes. Nobody is good at them.', 'M52 86q14 -24 28 0M120 86q14 -24 28 0', 'M58 118q42 56 84 0z', 1],
-    ['One of you wins cash.', 'Last round: how much did you learn about each other?', 'M66 62a14 14 0 1 0 .1 0M134 62a14 14 0 1 0 .1 0', 'M100 116a18 20 0 1 0 .1 0', 1],
-    ['You know everybody.', 'Goodies for all of you, and a reel of the whole night.', 'M52 86q14 -24 28 0M120 86q14 -24 28 0', 'M48 112q52 84 104 0z', 1]];
-  const part = (i) => { const p = PARTS[i]; $('#n-title').textContent = p[0]; $('#n-text').textContent = p[1]; $('#n-eyes').setAttribute('d', p[2]); $('#n-mouth').setAttribute('d', p[3]); $('#n-mouth').setAttribute('fill', p[4] ? '#111' : 'none'); };
-  const range = $('input[type=range]'); range.oninput = () => part(+range.value); part(1);
+    ['You know nobody.', 'Neither does anyone else.', 'dot', ['M70 136h60', 'M130 136h-60']],
+    ['We break the ice.', 'Awkward for one minute. Then somebody says something ridiculous.', 'x', ['M64 126q36 26 74 -4', 'M138 122q-38 30 -74 4']],
+    ['The games get silly.', 'A new one every 20 to 30 minutes. Nobody is good at them.', 'arc', ['M58 118h84', 'M142 118q-42 56 -84 0']],
+    ['One of you wins cash.', 'Last round: how much did you learn about each other?', 'ring', ['M82 136a18 20 0 0 1 36 0', 'M118 136a18 20 0 0 1 -36 0']],
+    ['You know everybody.', 'Goodies for all of you, and a reel of the whole night.', 'arc', ['M48 112h104', 'M152 112q-52 84 -104 0']]];
+  const EYES = { dot: (x) => [`M${x} 80h.01`, `M${x} 80h.01`], x: (x) => [`M${x - 11} 90l22 -22`, `M${x - 11} 68l22 22`], arc: (x) => [`M${x - 14} 86q7 -12 14 -12`, `M${x} 74q7 0 14 12`], ring: (x) => [`M${x} 90a14 14 0 0 1 0 -28`, `M${x} 62a14 14 0 0 1 0 28`] };
+  const pen = document.createElementNS('http://www.w3.org/2000/svg', 'path'), dots = (d) => { pen.setAttribute('d', d); const l = pen.getTotalLength(); return Array.from({ length: 21 }, (_, i) => { const p = pen.getPointAtLength(l * i / 20); return [p.x, p.y]; }); };
+  const SHAPES = PARTS.map((p) => [...EYES[p[2]](65), ...EYES[p[2]](135), ...p[3]].map(dots)), draw = (p) => p.map((q, i) => (i ? 'L' : 'M') + q[0].toFixed(2) + ' ' + q[1].toFixed(2)).join('');
+  const range = $('input[type=range]'), box = $('#n-words'), ease = (t) => t * t * (3 - 2 * t), clamp = (t) => Math.min(1, Math.max(0, t));
+  box.innerHTML = PARTS.map((p) => `<div><h2 class="big">${p[0]}</h2><p>${p[1]}</p></div>`).join('');
+  const face = (v) => {
+    const i = Math.min(3, Math.floor(v)), t = ease(v - i), s = SHAPES[i].map((l, n) => l.map((q, m) => [q[0] + (SHAPES[i + 1][n][m][0] - q[0]) * t, q[1] + (SHAPES[i + 1][n][m][1] - q[1]) * t]));
+    $('#n-eyes').setAttribute('d', s.slice(0, 4).map(draw).join('')); $('#n-mouth').setAttribute('d', draw([...s[4], ...s[5]]) + 'Z');
+    [...box.children].forEach((el, n) => { const d = v - n, a = ease(clamp((.51 - Math.abs(d)) / .1)); el.style.opacity = a; el.style.transform = `translateY(${(-d * 56).toFixed(1)}px)`; el.setAttribute('aria-hidden', Math.round(v) !== n); });
+  };
+  // The ball leads, the face follows on a soft spring, so it squashes and leans as you drag
+  let goal = 1, pos = 1, vel = 0, run = false, then = 0; const blob = $('.blob');
+  const roll = (now) => {
+    const dt = Math.min(.034, (now - then) / 1000 || .016); then = now; for (let n = 0; n < 4; n++) { vel += ((goal - pos) * 70 - vel * 13) * dt / 4; pos += vel * dt / 4; }
+    const p = Math.max(0, Math.min(4, pos)), over = pos - p, sq = Math.min(.09, Math.abs(vel) * .03), hop = Math.abs(Math.sin(p * Math.PI)); face(p); if (!calm()) blob.style.transform = `translateY(${(-hop * 16).toFixed(1)}px) rotate(${(Math.max(-9, Math.min(9, vel * 2.4)) + over * 20).toFixed(2)}deg) scale(${(1 + sq).toFixed(3)},${(1 - sq + hop * .03).toFixed(3)})`;
+    $('#n-face').setAttribute('transform', `translate(${(25 + (p - 2) * 3 + Math.max(-7, Math.min(7, vel * 2))).toFixed(2)} ${(6 - hop * 3).toFixed(2)})`);
+    if (Math.abs(goal - pos) < .0005 && Math.abs(vel) < .002) { pos = goal; vel = 0; run = false; return; } requestAnimationFrame(roll);
+  };
+  const go = (v) => { goal = v; range.setAttribute('aria-valuetext', PARTS[Math.round(v)][0]); if (calm()) { pos = v; vel = 0; } if (!run) { run = true; then = performance.now(); requestAnimationFrame(roll); } };
+  range.oninput = () => go(+range.value);
+  // Let go between two lines and the ball glides on to the nearer one, so there is always something to read
+  range.onchange = () => { const v = +range.value, n = Math.round(v); if (Math.abs(v - n) < .4) return; const a = v, b = n + Math.sign(v - n) * .36, t0 = performance.now(), f = (now) => { if (+range.value !== +lastv) return; const t = clamp((now - t0) / 320); range.value = a + (b - a) * ease(t); lastv = range.value; go(+lastv); if (t < 1) requestAnimationFrame(f); }; let lastv = range.value; requestAnimationFrame(f); };
+  range.onkeydown = (e) => { const k = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]; if (!k) return; e.preventDefault(); range.value = Math.max(0, Math.min(4, Math.round(+range.value) + k)); go(+range.value); };
+  go(1); face(1);
 
   let data = { events: [], settings: {}, gallery: [] }, mood = 'rave';
   const act = (e, small) => e.status === 'open' ? { t: small ? 'Get it' : 'Tear it off', go: () => { location.href = '/book?e=' + encodeURIComponent(e.id); } } : { t: small && e.status === 'soldout' ? 'Join waitlist' : 'Tell me first', go: () => waitlist(e) };

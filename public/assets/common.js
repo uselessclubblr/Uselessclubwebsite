@@ -18,11 +18,20 @@ const post = async (url, data) => {
   catch { return { ok: false, offline: true, error: 'No internet. Check your connection and try again.' }; }
 };
 const site = async () => { try { const r = await fetch('/api/site'); return await r.json(); } catch { return { ok: false, events: [], settings: {}, gallery: [] }; } };
-addEventListener('pointermove', (e) => {
-  if (calm() || e.pointerType === 'touch') return;
-  $$('.eye').forEach((el) => { const b = el.getBoundingClientRect(), x = e.clientX - b.left - b.width / 2, y = e.clientY - b.top - b.height / 2, d = Math.hypot(x, y) || 1, r = Math.min(b.width * .1, d / 12); el.style.transform = `translate(${x / d * r}px,${y / d * r}px)`; });
-  const f = $('.stage .face'); if (f) f.style.transform = `perspective(1400px) rotateY(${(e.clientX / innerWidth * 2 - 1) * 7}deg) rotateX(${-(e.clientY / innerHeight * 2 - 1) * 5}deg)`;
-});
+let touched = 0;
+const look = (cx, cy) => {
+  $$('.eye').forEach((el) => { const b = el.getBoundingClientRect(), x = cx - b.left - b.width / 2, y = cy - b.top - b.height / 2, d = Math.hypot(x, y) || 1, r = Math.min(b.width * .1, d / 12); el.style.transform = `translate(${x / d * r}px,${y / d * r}px)`; });
+  const f = $('.stage .face'); if (f) f.style.transform = `perspective(1400px) rotateY(${(cx / innerWidth * 2 - 1) * 7}deg) rotateX(${-(cy / innerHeight * 2 - 1) * 5}deg)`;
+};
+addEventListener('pointermove', (e) => { if (!calm()) { touched = Date.now(); look(e.clientX, e.clientY); } });
+addEventListener('touchmove', (e) => { const t = e.touches[0]; if (t && !calm()) { touched = Date.now(); look(t.clientX, t.clientY); } }, { passive: true });
+addEventListener('pointerdown', (e) => { if (!calm()) { touched = Date.now(); look(e.clientX, e.clientY); } });
+// Phones have no mouse, so the mascot looks around by itself until someone touches the screen
+if (matchMedia('(hover: none)').matches && !calm() && $('.eye')) {
+  const roam = (t) => { requestAnimationFrame(roam); if (document.hidden || Date.now() - touched < 1400 || (scrollY > innerHeight * 1.2 && scrollY < document.body.scrollHeight - innerHeight * 2)) return;
+    look(innerWidth * (.5 + .7 * Math.sin(t / 1100) + .25 * Math.sin(t / 430)), innerHeight * (.45 + .42 * Math.sin(t / 1700 + 1))); };
+  requestAnimationFrame(roam);
+}
 // One pop-up form for the waitlist and for hosting enquiries
 function openForm({ title, note, kind: k, event, fields = '', done, button }) {
   const d = document.createElement('dialog');
