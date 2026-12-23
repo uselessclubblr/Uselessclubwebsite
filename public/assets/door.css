@@ -4,3 +4,4 @@
 .hit{border-radius:26px;padding:26px;background:#2C2C2C}.hit h2{font-size:42px;line-height:1.02}.hit.in{background:var(--lime);color:#111}.hit.bad,.hit.used{background:#FF5A47;color:#111}.hit p{margin:10px 0 0}.btns{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}.btns .pill{flex:1 1 120px;padding:16px 12px}
 .list button{display:flex;justify-content:space-between;gap:10px;width:100%;text-align:left;padding:14px 0;border-bottom:1px solid #444}.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px}.seg button{background:#2A2A2A;border-radius:14px;padding:14px 8px;font-weight:600}.seg [aria-pressed=true]{background:var(--lime);color:#111}
 #new form{display:grid;gap:16px}#new{border:0;padding:0}
+.hit .pill.grey{background:#484848}

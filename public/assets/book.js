@@ -41,5 +41,6 @@
     const rz = new Razorpay({ key: o.key, order_id: o.order, amount: o.amount, currency: 'INR', name: 'Useless Club', description: o.title, image: location.origin + '/assets/icon.png', prefill: { name: me.name, email: me.email, contact: '+91' + me.phone.replace(/\D/g, '').slice(-10) }, theme: { color: '#111111' }, retry: { enabled: true }, handler: (res) => { paid = true; confirm(res); }, modal: { ondismiss: () => { if (!paid) { err.textContent = 'Payment closed. You were not charged.'; rest(); } } } });
     rz.open();
   };
+  if (d.upi) $('#how').textContent = 'You pay by UPI on the next screen. We check the payment, then your QR ticket opens and we email it too.';
   $('#book').hidden = false; draw();
 })();

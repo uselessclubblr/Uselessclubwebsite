@@ -30,6 +30,7 @@ function onOpen() {
     .addItem('Photos: check that folder again', 'importNowMenu')
     .addSeparator()
     .addItem('Set the door PIN', 'setPin')
+    .addItem('Set the payments PIN', 'setMoneyPin')
     .addItem('Set the website address', 'setSite')
     .addItem('Show website keys', 'showKeys')
     .addItem('Set up / repair the tabs', 'setup')
@@ -57,8 +58,8 @@ function setup() {
   }
   if (fresh.Passes) ss.getSheetByName('Passes').getRange(2, 1, 3, 6).setValues([
     ['all', 'Solo', 1, '', '', 'yes'], ['all', 'Couple', 2, '', '', 'yes'], ['all', 'Group', 4, '', '', 'no']]);
+  rule_(ss.getSheetByName('Tickets').getRange('C2:C5000'), ['PENDING', 'CHECK', 'PAID', 'REJECTED', 'CANCELLED', 'REFUNDED']);
   if (fresh.Tickets) {
-    rule_(ss.getSheetByName('Tickets').getRange('C2:C5000'), ['PENDING', 'PAID', 'CANCELLED', 'REFUNDED']);
     ss.getSheetByName('Tickets').getRange('H2:H5000').setNumberFormat('@');
   }
   if (fresh.Settings) ss.getSheetByName('Settings').getRange(2, 1, 10, 3).setValues([
@@ -72,6 +73,10 @@ function setup() {
     ['legal_name', '', 'Name of the person or business that sells the tickets'],
     ['address', '', 'Business address, needed on the contact page'],
     ['city', 'Bengaluru', 'Shown on the site']]);
+  var have = settings_();                                               // added later, so older sheets get them too
+  [['upi_id', '', 'UPI ID the ticket money goes to, e.g. name@okaxis. Fill this in to take payments by UPI QR'],
+   ['upi_name', '', 'Name guests see when they pay, exactly as the bank shows it'],
+   ['alert_email', '', 'Gets an email when a guest says they paid. Never shown on the site']].forEach(function (r) { if (!(r[0] in have)) ss.getSheetByName('Settings').appendRow(r); });
   if (fresh.Reports) {
     var r = ss.getSheetByName('Reports');
     r.getRange('A1').setValue('Sales per night (real tickets only, tests are left out)').setFontWeight('bold');
@@ -84,11 +89,14 @@ function setup() {
 function rule_(range, list) { range.setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(list, true).setAllowInvalid(false).build()); }
 function ask_(title, text) { var ui = SpreadsheetApp.getUi(), a = ui.prompt(title, text, ui.ButtonSet.OK_CANCEL); return a.getSelectedButton() === ui.Button.OK ? a.getResponseText().trim() : null; }
 function say_(t) { SpreadsheetApp.getUi().alert(t); }
-function setPin() {
-  var v = ask_('Door PIN', 'Choose a PIN of 6 digits or more. Only door staff should know it.');
+function setMoneyPin() { savePin_('MONEY_PIN', 'Payments PIN', 'Choose a PIN of 6 digits or more for the /money page. Only the person who checks the bank account should know it. Don\'t reuse the door PIN.'); }
+function setPin() { savePin_('DOOR_PIN', 'Door PIN', 'Choose a PIN of 6 digits or more. Only door staff should know it.'); }
+function savePin_(key, title, text) {
+  var v = ask_(title, text), other = key === 'DOOR_PIN' ? 'MONEY_PIN' : 'DOOR_PIN';
   if (v === null) return;
   if (!/^\d{6,12}$/.test(v)) return say_('Use 6 to 12 digits, numbers only.');
-  props_().setProperty('DOOR_PIN', v); say_('Door PIN saved.');
+  if (v === props_().getProperty(other)) return say_('The door PIN and the payments PIN must be different.');
+  props_().setProperty(key, v); say_(title + ' saved.');
 }
 function setSite() {
   var v = ask_('Website address', 'For example https://uselessclub.in');
@@ -153,13 +161,13 @@ function doPost(e) {
   var p; try { p = JSON.parse(e.postData.contents); } catch (x) { return json_({ ok: false, error: 'bad' }); }
   var secret = props_().getProperty('API_SECRET');
   if (!secret || p.secret !== secret) return json_({ ok: false, error: 'secret' });
-  var fn = { public: public_, hold: hold_, attach: attach_, release: release_, issue: issue_, ticket: ticket_, resend: resend_, waitlist: waitlist_, enquire: enquire_, door: door_ }[p.action];
+  var fn = { public: public_, hold: hold_, attach: attach_, release: release_, issue: issue_, ticket: ticket_, resend: resend_, waitlist: waitlist_, enquire: enquire_, door: door_, claim: claim_, money: money_ }[p.action];
   if (!fn) return json_({ ok: false, error: 'action' });
   try { return json_(fn(p)); } catch (err) { console.error(err); return json_({ ok: false, error: 'server' }); }
 }
 
 /* ---------- what the site shows ---------- */
-function live_(t) { return t.Status === 'PAID' || (t.Status === 'PENDING' && t.Created && Date.now() - new Date(t.Created).getTime() < HOLD_MIN * 60000); }
+function live_(t) { return t.Status === 'PAID' || t.Status === 'CHECK' || (t.Status === 'PENDING' && t.Created && Date.now() - new Date(t.Created).getTime() < HOLD_MIN * 60000); }
 function counted_(list) { return list.filter(function (t) { return live_(t) && t.Mode !== 'TEST'; }); }
 function people_(list, ev) { return list.reduce(function (n, t) { return n + (same_(t.Event, ev) ? num_(t.People) : 0); }, 0); }
 function passesFor_(ev) {
@@ -184,7 +192,8 @@ function public_() {
     return { id: e.id, status: st, format: String(e.format || 'party').toLowerCase(), name: e.name, date: e.date, time: e.time, venue: e.venue, area: e.area, line: e.line, few: !!cap && st === 'open' && left <= Math.max(3, cap * .15), passes: ps };
   });
   var gallery = rows_('Gallery').filter(function (g) { return g.link && !/^(no|hide|false|0)$/i.test(g.show || ''); }).map(function (g) { return { event: g.event_id, video: /video/i.test(g.type), id: fileId_(g.link), caption: g.caption }; }).filter(function (g) { return g.id; });
-  var out = { ok: true, events: events, settings: settings_(), gallery: gallery };
+  var s = settings_(), out = { ok: true, events: events, upi: !!upi_(), gallery: gallery, settings: s };
+  ['upi_id', 'upi_name', 'alert_email'].forEach(function (k) { delete s[k]; });
   try { cache_().put('public', JSON.stringify(out), 60); } catch (x) {}
   return out;
 }
@@ -212,11 +221,12 @@ function hold_(p) {
     var c = coupon_(p.coupon, ev.id, list); if (c && c.error) return { ok: false, error: c.error };
     var amount = price_(pass.price, c);
     if (p.quote) return { ok: true, amount: amount };
-    if (amount > 0 && amount < 1) amount = 1;
-    var id = newId_(list), free = amount === 0;
-    append_({ 'Ticket ID': id, 'Created': new Date(), 'Status': 'PENDING', 'Event': ev.id, 'Pass': pass.name, 'People': pass.people, 'Name': clean_(p.name, 80), 'WhatsApp': clean_(p.phone, 20), 'Email': clean_(p.email, 120), 'Amount': amount, 'Coupon': c ? c.code : '', 'Entries used': 0, 'Mode': p.mode === 'LIVE' ? 'LIVE' : 'TEST' });
+    var id = newId_(list), free = amount === 0, upi = upi_();
+    if (!free && !upi && !p.gateway) return { ok: false, error: 'Tickets aren\'t on sale yet.' };
+    append_({ 'Ticket ID': id, 'Created': new Date(), 'Status': 'PENDING', 'Event': ev.id, 'Pass': pass.name, 'People': pass.people, 'Name': clean_(p.name, 80), 'WhatsApp': clean_(p.phone, 20), 'Email': clean_(p.email, 120), 'Amount': amount, 'Coupon': c ? c.code : '', 'Entries used': 0, 'Mode': free || !upi ? (p.mode === 'LIVE' ? 'LIVE' : free && upi ? 'UPI' : 'TEST') : 'UPI' });
     flush_();
     if (free) { var made = finish_(id, { 'Notes': 'Free with a code' }); return { ok: true, free: true, id: id, token: made.token }; }
+    if (upi) return { ok: true, upi: true, token: token_(id) };
     return { ok: true, id: id, amount: amount, event: ev.name, pass: pass.name };
   });
 }
@@ -226,7 +236,7 @@ function finish_(id, extra) {                                           // insid
   var list = tickets_(), t = byId_(list, id); if (!t) return { ok: false, error: 'missing' };
   if (t.Status === 'PAID') return { ok: true, token: token_(id), again: true };
   var note = extra.Notes || '';
-  if (t.Status !== 'PENDING') return { ok: false, error: 'cancelled' };
+  if (t.Status !== 'PENDING' && t.Status !== 'CHECK') return { ok: false, error: 'cancelled' };
   if (!live_(t)) {                                                      // paid after the 20-minute hold ran out
     var ev = rows_('Events').filter(function (e) { return same_(e.id, t.Event); })[0], cap = ev ? num_(ev.capacity) : 0;
     if (cap && people_(counted_(list), t.Event) + num_(t.People) > cap) note = 'CHECK: paid late, night is over capacity. ' + note;
@@ -249,7 +259,63 @@ function info_(t) {
   var ev = rows_('Events').filter(function (e) { return same_(e.id, t.Event); })[0] || {};
   return { id: t['Ticket ID'], status: t.Status, name: String(t.Name), pass: t.Pass, people: num_(t.People), used: num_(t['Entries used']), at: String(t['Checked in at'] || ''), test: t.Mode === 'TEST', eventId: t.Event, event: ev.name || t.Event, format: ev.format, date: ev.date, time: ev.time, venue: ev.venue, area: ev.area };
 }
-function ticket_(p) { var id = idFrom_(p.t), t = id && byId_(tickets_(), id); return t ? { ok: true, ticket: info_(t) } : { ok: false, error: 'not found' }; }
+function ticket_(p) { var id = idFrom_(p.t), t = id && byId_(tickets_(), id); 
+  if (!t) return { ok: false, error: 'not found' };
+  var i = info_(t), u = upi_();
+  if (t.Mode === 'UPI' && u && /^(PENDING|REJECTED)$/.test(t.Status)) i.pay = { upi: u.id, name: u.name, amount: num_(t.Amount), left: t.Status === 'PENDING' ? Math.max(0, Math.round(HOLD_MIN * 60 - (Date.now() - new Date(t.Created).getTime()) / 1000)) : 0 };
+  if (t.Status === 'CHECK') { i.utr = utr_(t); i.amount = num_(t.Amount); }
+  return { ok: true, ticket: i };
+}
+
+/* ---------- UPI: the guest pays the QR, a person confirms the money arrived ---------- */
+function upi_() { var s = settings_(), id = String(s.upi_id || '').trim(); return /^[\w.\-]{2,}@[A-Za-z]\w+$/.test(id) ? { id: id, name: s.upi_name || 'Useless Club' } : null; }
+function utr_(t) { var m = String(t['Payment ID'] || '').match(/^UPI (\d{12})$/); return m ? m[1] : ''; }
+function claim_(p) {                                                    // "I've paid". This never makes a ticket by itself.
+  if (limited_('claim-' + p.ip, 12, 1800)) return { ok: false, error: 'Too many tries. Wait a while and try again.' };
+  var utr = String(p.utr || '').replace(/\s/g, ''); if (!/^\d{12}$/.test(utr)) return { ok: false, error: 'The UPI reference number has 12 digits.' };
+  var done = locked_(function () {
+    var list = tickets_(), id = idFrom_(p.t), t = id && byId_(list, id);
+    if (!t || t.Mode !== 'UPI') return { ok: false, error: 'We don\'t know this booking.' };
+    if (t.Status === 'PAID') return { ok: true };
+    if (!/^(PENDING|CHECK|REJECTED)$/.test(t.Status)) return { ok: false, error: 'This booking was cancelled. Write to us from the contact page.' };
+    if (list.some(function (x) { return x !== t && x['Ticket ID'] !== id && utr_(x) === utr; })) return { ok: false, error: 'That reference number is already on another ticket.' };
+    var note = '';
+    if (!live_(t)) {                                                    // the 20-minute hold ran out first
+      var ev = rows_('Events').filter(function (e) { return same_(e.id, t.Event); })[0], cap = ev ? num_(ev.capacity) : 0;
+      if (cap && people_(counted_(list), t.Event) + num_(t.People) > cap) note = 'CHECK: paid late, night is over capacity.';
+    }
+    var first = t.Status !== 'CHECK';
+    put_(t._row, { 'Status': 'CHECK', 'Payment ID': 'UPI ' + utr, 'Notes': note }); flush_();
+    return { ok: true, tell: first ? { name: String(t.Name), amount: num_(t.Amount), event: info_(t).event, utr: utr } : null };
+  });
+  var to = settings_().alert_email, x = done.tell; delete done.tell;
+  if (x && /@/.test(to || '')) try {
+    MailApp.sendEmail({ to: to, name: 'Useless Club', subject: 'Check payment: Rs ' + x.amount + ' from ' + x.name, body: x.name + ' says they paid Rs ' + x.amount + ' for ' + x.event + '.\nUPI reference: ' + x.utr + '\n\nLook for it in your bank or UPI app, then confirm here:\n' + (props_().getProperty('SITE_URL') || '') + '/money' });
+  } catch (e) {}
+  return done;
+}
+function pin_(p, key, what) {                                           // shared by /door and /money
+  var pin = props_().getProperty(key), k = key + p.ip, bad = Number(cache_().get(k) || 0);
+  if (!pin) return { ok: false, auth: true, error: 'Set the ' + what + ' PIN in the sheet menu first.' };
+  if (bad >= 8) return { ok: false, error: 'Too many wrong PINs. Wait 10 minutes.', auth: true };
+  if (String(p.pin) !== pin) { cache_().put(k, String(bad + 1), 600); return { ok: false, error: 'Wrong PIN.', auth: true }; }
+  return null;
+}
+function money_(p) {
+  var no = pin_(p, 'MONEY_PIN', 'payments'); if (no) return no;
+  if (p.do === 'list') return { ok: true, list: tickets_().filter(function (t) { return t.Status === 'CHECK'; }).map(function (t) { var i = info_(t); return { id: i.id, name: i.name, phone: String(t.WhatsApp), event: i.event, pass: i.pass, people: i.people, amount: num_(t.Amount), utr: utr_(t), note: String(t.Notes || '') }; }) };
+  return locked_(function () {
+    var t = byId_(tickets_(), p.id); if (!t) return { ok: false, error: 'That booking is gone.' };
+    if (p.do === 'yes') { if (t.Status === 'PAID') return { ok: true }; if (t.Status !== 'CHECK') return { ok: false, error: 'That booking changed. Reload the list.' }; return finish_(t['Ticket ID'], { 'Notes': String(t.Notes || '') }).ok ? { ok: true } : { ok: false, error: 'That didn\'t work. Try again.' }; }
+    if (p.do === 'no') {
+      if (t.Status !== 'CHECK') return { ok: false, error: 'That booking changed. Reload the list.' };
+      put_(t._row, { 'Status': 'REJECTED', 'Payment ID': '', 'Notes': 'Payment not found: ' + utr_(t) }); flush_();
+      try { if (t.Email) MailApp.sendEmail({ to: String(t.Email), name: 'Useless Club', subject: 'We couldn\'t find your payment', body: 'Hi ' + t.Name + ',\n\nWe looked for UPI reference ' + utr_(t) + ' and couldn\'t find it. If you did pay, check the 12-digit number and send it again here:\n' + link_(t['Ticket ID']) }); } catch (x) {}
+      return { ok: true };
+    }
+    return { ok: false, error: 'action' };
+  });
+}
 function mail_(t) {
   if (!t.Email) return;
   var i = info_(t), u = link_(i.id), when = [i.date, i.time].filter(String).join(', '), where = [i.venue, i.area].filter(String).join(', ');
@@ -275,10 +341,7 @@ function enquire_(p) {
 
 /* ---------- the door ---------- */
 function door_(p) {
-  var pin = props_().getProperty('DOOR_PIN'), k = 'pin-' + p.ip, bad = Number(cache_().get(k) || 0);
-  if (!pin) return { ok: false, error: 'Set the door PIN in the sheet menu first.' };
-  if (bad >= 8) return { ok: false, error: 'Too many wrong PINs. Wait 10 minutes.', auth: true };
-  if (String(p.pin) !== pin) { cache_().put(k, String(bad + 1), 600); return { ok: false, error: 'Wrong PIN.', auth: true }; }
+  var no = pin_(p, 'DOOR_PIN', 'door'); if (no) return no;
   if (p.do === 'start') return { ok: true, events: rows_('Events').filter(function (e) { return e.id && !/^(hidden|past)$/i.test(e.status); }).map(function (e) { return { id: e.id, name: e.name, date: e.date, passes: passesFor_(e.id) }; }) };
   if (p.do === 'stats') return stats_(p.event);
   if (p.do === 'search') {
@@ -290,7 +353,7 @@ function door_(p) {
     if (!t) return { ok: true, state: 'bad', title: 'Not a real ticket' };
     var i = info_(t), left = i.people - i.used;
     if (i.test) return { ok: true, state: 'bad', title: 'Test ticket', ticket: i };
-    if (t.Status !== 'PAID') return { ok: true, state: 'bad', title: t.Status === 'PENDING' ? 'Not paid' : 'Cancelled ticket', ticket: i };
+    if (t.Status !== 'PAID') return { ok: true, state: 'bad', title: t.Status === 'CHECK' ? 'Payment not confirmed' : /^(PENDING|REJECTED)$/.test(t.Status) ? 'Not paid' : 'Cancelled ticket', ticket: i };
     if (!same_(t.Event, p.event)) return { ok: true, state: 'bad', title: 'Wrong night', ticket: i };
     if (left <= 0) return { ok: true, state: 'used', title: 'Already used', ticket: i };
     var n = Math.floor(Number(p.n) || 0);

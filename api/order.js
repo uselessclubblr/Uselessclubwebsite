@@ -1,8 +1,8 @@
 import { json, fail, body, text, sheet, razorpay, keys, mode, who, hasSheet } from '../lib/core.js';
 export async function POST(req) {
   let b; try { b = await body(req); } catch { return fail('Something looked wrong. Reload and try again.'); }
-  if (!hasSheet() || !keys().id) return fail('Tickets aren\'t on sale yet.', 503);
-  const d = { event: text(b.event, 40), pass: text(b.pass, 40), coupon: text(b.coupon, 30), ip: who(req), mode: mode() };
+  if (!hasSheet()) return fail('Tickets aren\'t on sale yet.', 503);
+  const d = { event: text(b.event, 40), pass: text(b.pass, 40), coupon: text(b.coupon, 30), ip: who(req), mode: mode(), gateway: !!keys().id };
   try {
     if (b.quote) return json(await sheet('hold', { ...d, quote: true }));
     d.name = text(b.name, 80); d.email = text(b.email); d.phone = text(b.phone, 20).replace(/\D/g, '').slice(-10);
@@ -11,7 +11,7 @@ export async function POST(req) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(d.email)) return fail('Check your email address.');
     const h = await sheet('hold', d);
     if (!h.ok) return fail(h.error, 409);
-    if (h.free) return json({ ok: true, token: h.token });
+    if (h.free || h.upi) return json({ ok: true, token: h.token });
     let o;
     try {
       o = await razorpay('/orders', { amount: Math.round(h.amount * 100), currency: 'INR', receipt: h.id, notes: { ticket: h.id, night: d.event },
