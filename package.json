@@ -1,0 +1,1 @@
+{ "name": "useless-club", "private": true, "type": "module", "engines": { "node": ">=20" } }
