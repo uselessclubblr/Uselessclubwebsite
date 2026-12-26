@@ -60,3 +60,9 @@ function wirePics(root, list) {
     d.onkeydown = (e) => { const k = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (k) { n = (n + k + list.length) % list.length; show(); } };
   }; });
 }
+
+// Bottom dock: the mascot's eyes are the home button
+if (($('.nav') || $('#pass')) && !/^\/(door|money)/.test(location.pathname)) {
+  const items = [['/#nights', 'Nights'], ['/about', 'About'], ['/partners', 'Partner'], ['/find', 'My ticket']];
+  document.body.insertAdjacentHTML('beforeend', `<nav class="dock" aria-label="Quick links"><a class="peek" href="/" aria-label="Home"><img class="eye" src="/assets/eyex.webp" alt=""><img class="eye" src="/assets/eyex.webp" alt=""></a>${items.map(([u, n]) => `<a href="${u}"${location.pathname === u ? ' aria-current="page"' : ''}>${n}</a>`).join('')}</nav>`);
+}

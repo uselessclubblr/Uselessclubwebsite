@@ -75,6 +75,7 @@ function setup() {
     ['city', 'Bengaluru', 'Shown on the site']]);
   var have = settings_();                                               // added later, so older sheets get them too
   [['upi_id', '', 'UPI ID the ticket money goes to, e.g. name@okaxis. Fill this in to take payments by UPI QR'],
+   ['upi_merchant', '', 'Type yes ONLY if the UPI ID above is a business (merchant) ID. Shows the Open my UPI app button'],
    ['upi_name', '', 'Name guests see when they pay, exactly as the bank shows it'],
    ['alert_email', '', 'Gets an email when a guest says they paid. Never shown on the site']].forEach(function (r) { if (!(r[0] in have)) ss.getSheetByName('Settings').appendRow(r); });
   if (fresh.Reports) {
@@ -161,7 +162,7 @@ function doPost(e) {
   var p; try { p = JSON.parse(e.postData.contents); } catch (x) { return json_({ ok: false, error: 'bad' }); }
   var secret = props_().getProperty('API_SECRET');
   if (!secret || p.secret !== secret) return json_({ ok: false, error: 'secret' });
-  var fn = { public: public_, hold: hold_, attach: attach_, release: release_, issue: issue_, ticket: ticket_, resend: resend_, waitlist: waitlist_, enquire: enquire_, door: door_, claim: claim_, money: money_ }[p.action];
+  var fn = { public: public_, hold: hold_, attach: attach_, release: release_, issue: issue_, ticket: ticket_, resend: resend_, waitlist: waitlist_, enquire: enquire_, door: door_, claim: claim_, find: find_, money: money_ }[p.action];
   if (!fn) return json_({ ok: false, error: 'action' });
   try { return json_(fn(p)); } catch (err) { console.error(err); return json_({ ok: false, error: 'server' }); }
 }
@@ -262,13 +263,13 @@ function info_(t) {
 function ticket_(p) { var id = idFrom_(p.t), t = id && byId_(tickets_(), id); 
   if (!t) return { ok: false, error: 'not found' };
   var i = info_(t), u = upi_();
-  if (t.Mode === 'UPI' && u && /^(PENDING|REJECTED)$/.test(t.Status)) i.pay = { upi: u.id, name: u.name, amount: num_(t.Amount), left: t.Status === 'PENDING' ? Math.max(0, Math.round(HOLD_MIN * 60 - (Date.now() - new Date(t.Created).getTime()) / 1000)) : 0 };
+  if (t.Mode === 'UPI' && u && /^(PENDING|REJECTED)$/.test(t.Status)) i.pay = { upi: u.id, name: u.name, merchant: u.merchant, amount: num_(t.Amount), left: t.Status === 'PENDING' ? Math.max(0, Math.round(HOLD_MIN * 60 - (Date.now() - new Date(t.Created).getTime()) / 1000)) : 0 };
   if (t.Status === 'CHECK') { i.utr = utr_(t); i.amount = num_(t.Amount); }
   return { ok: true, ticket: i };
 }
 
 /* ---------- UPI: the guest pays the QR, a person confirms the money arrived ---------- */
-function upi_() { var s = settings_(), id = String(s.upi_id || '').trim(); return /^[\w.\-]{2,}@[A-Za-z]\w+$/.test(id) ? { id: id, name: s.upi_name || 'Useless Club' } : null; }
+function upi_() { var s = settings_(), id = String(s.upi_id || '').trim(); return /^[\w.\-]{2,}@[A-Za-z]\w+$/.test(id) ? { id: id, name: s.upi_name || 'Useless Club', merchant: /^yes$/i.test(s.upi_merchant || '') } : null; }
 function utr_(t) { var m = String(t['Payment ID'] || '').match(/^UPI (\d{12})$/); return m ? m[1] : ''; }
 function claim_(p) {                                                    // "I've paid". This never makes a ticket by itself.
   if (limited_('claim-' + p.ip, 12, 1800)) return { ok: false, error: 'Too many tries. Wait a while and try again.' };
@@ -320,15 +321,26 @@ function mail_(t) {
   if (!t.Email) return;
   var i = info_(t), u = link_(i.id), when = [i.date, i.time].filter(String).join(', '), where = [i.venue, i.area].filter(String).join(', ');
   MailApp.sendEmail({
-    to: String(t.Email).replace(/^'/, ''), name: 'Useless Club', subject: (i.test ? '[TEST] ' : '') + 'You\'re in! ' + i.event,
-    body: 'You\'re in, ' + i.name + '.\n\n' + i.event + '\n' + when + '\n' + where + '\n' + i.pass + ' ticket\n\nYour QR ticket: ' + u + '\n\nShow it at the door.',
-    htmlBody: '<div style="background:#0c0c0c;padding:32px 16px;font-family:Arial,sans-serif"><div style="max-width:440px;margin:auto;background:#fff;border-radius:22px;padding:30px;color:#111"><h1 style="margin:0 0 6px;font-size:30px">You\'re in, ' + esc_(i.name) + '.</h1><p style="font-size:17px;line-height:1.5;margin:0 0 22px"><b>' + esc_(i.event) + '</b><br>' + esc_(when) + '<br>' + esc_(where) + '<br>' + esc_(i.pass) + ' ticket</p><a href="' + esc_(u) + '" style="display:block;text-align:center;background:#D4FF00;color:#111;text-decoration:none;font-weight:bold;font-size:18px;padding:16px;border-radius:99px">Open my QR ticket</a><p style="font-size:14px;color:#555;margin:20px 0 0">Show it at the door. Ticket ' + esc_(i.id) + (i.test ? '. This is a TEST ticket and won\'t get anyone in.' : '') + '</p></div></div>'
+    to: String(t.Email).replace(/^'/, ''), name: 'Useless Club', subject: (i.test ? '[TEST] ' : '') + 'You\'re in! ' + i.event + ' (' + i.id + ')',
+    body: 'You\'re in, ' + i.name + '.\n\n' + i.event + '\n' + when + '\n' + where + '\n' + i.pass + ' ticket\nTicket ID: ' + i.id + '\n\nYour QR ticket: ' + u + '\n\nShow it at the door.',
+    htmlBody: '<div style="background:#0c0c0c;padding:32px 16px;font-family:Arial,sans-serif"><div style="max-width:440px;margin:auto;background:#fff;border-radius:22px;padding:30px;color:#111"><h1 style="margin:0 0 6px;font-size:30px">You\'re in, ' + esc_(i.name) + '.</h1><p style="font-size:17px;line-height:1.5;margin:0 0 22px"><b>' + esc_(i.event) + '</b><br>' + esc_(when) + '<br>' + esc_(where) + '<br>' + esc_(i.pass) + ' ticket<br>Ticket ID: <b>' + esc_(i.id) + '</b></p><a href="' + esc_(u) + '" style="display:block;text-align:center;background:#D4FF00;color:#111;text-decoration:none;font-weight:bold;font-size:18px;padding:16px;border-radius:99px">Open my QR ticket</a><p style="font-size:14px;color:#555;margin:20px 0 0">Show it at the door. Ticket ' + esc_(i.id) + (i.test ? '. This is a TEST ticket and won\'t get anyone in.' : '') + '</p></div></div>'
   });
 }
 function resend_(p) {
   if (limited_('re-' + p.ip, 5, 3600)) return { ok: true };
-  tickets_().filter(function (t) { return t.Status === 'PAID' && t.Email && same_(t.Email, p.email); }).slice(-5).forEach(function (t) { try { mail_(t); } catch (x) {} });
+  tickets_().filter(function (t) { return /^(PAID|CHECK|PENDING|REJECTED)$/.test(t.Status) && t.Email && same_(t.Email, p.email); }).slice(-5).forEach(function (t) {
+    try {
+      if (t.Status === 'PAID') mail_(t);
+      else MailApp.sendEmail({ to: String(t.Email), name: 'Useless Club', subject: 'Your booking ' + t['Ticket ID'], body: 'Ticket ID: ' + t['Ticket ID'] + '\nSee where it stands: ' + link_(t['Ticket ID']) });
+    } catch (x) { put_(t._row, { 'Notes': (String(t.Notes || '') + ' Email not sent: ' + x.message).trim() }); }
+  });
   return { ok: true };                                                  // same answer either way, so nobody can fish for emails
+}
+function find_(p) {                                                     // the ticket ID alone opens the ticket
+  if (limited_('find-' + p.ip, 8, 3600)) return { ok: false, error: 'Too many tries. Try again in an hour.' };
+  var m = String(p.id || '').toUpperCase().match(/UC[\s-]*([A-Z0-9]{7})(?![A-Z0-9])/), id = m ? m[1] : String(p.id || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  var t = byId_(tickets_(), 'UC-' + id);
+  return t ? { ok: true, token: token_(t['Ticket ID']) } : { ok: false, error: 'We don\'t know that ticket ID. Check it, or write to us.' };
 }
 function waitlist_(p) {
   if (limited_('w-' + p.ip, 10, 3600)) return { ok: false, error: 'Too many tries. Try again later.' };

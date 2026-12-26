@@ -75,3 +75,17 @@ footer{overflow:hidden}footer .foot{position:relative;width:min(860px,100%);marg
 @media(max-width:900px){.grid{grid-template-columns:1fr;gap:44px;padding:16px 20px 70px}.tk{padding:0 24px 24px}.tk img{width:200px}}
 @media(max-width:700px){.nav{padding:20px 24px}.stage .links{display:none}.sec{padding:84px 20px}.face{margin-top:56px}.stage .face{width:112%;margin-left:-6%;margin-bottom:112px}.prop{width:116px}.stage .tick{width:51cqw;padding-left:14px;padding-right:14px}.card{--w:96px}.main{padding:22px 18px 20px 20px}.stub{padding:22px 6px 18px;font-size:16px}.stub .pill{border-radius:20px;line-height:1.25}.obj{width:150px;right:84px;top:-6px!important}.night .two,.lime .two{grid-template-columns:1fr;gap:28px}.pics{grid-template-columns:1fr 1fr}.pics button{height:220px}.pics button:first-child{grid-column:1/-1;height:400px}footer .foot{width:120%;margin-left:-10%}.base{padding:24px}.pair{grid-template-columns:1fr;gap:24px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}}
+/* dock */
+body{padding-bottom:calc(88px + env(safe-area-inset-bottom,0px))}.stage .links{display:none}
+.dock{position:fixed;z-index:20;left:50%;bottom:calc(14px + env(safe-area-inset-bottom,0px));translate:-50% 0;display:flex;align-items:center;gap:2px;padding:6px;border-radius:99px;background:rgba(17,17,17,.88);backdrop-filter:blur(14px);box-shadow:0 0 0 1px #3a3a3a,0 14px 34px #0008;white-space:nowrap;color:#fff;font-size:15px;font-weight:600;transition:transform .3s;view-transition-name:dock}
+.dock a{text-decoration:none;padding:11px 12px;border-radius:99px}.dock [aria-current]{background:#333}
+.dock .peek{display:flex;gap:2px;background:var(--lime);padding:9px 10px}.dock .eye{position:static;width:19px;filter:none}
+body:has(input:focus,textarea:focus) .dock{transform:translateY(160%)}
+@media(max-width:380px){.dock{font-size:13px}.dock a{padding:10px 8px}}
+/* page change: the screen blinks */
+@view-transition{navigation:auto}
+::view-transition-old(root){animation:shut .45s ease both}
+::view-transition-new(root){animation:open .6s .1s cubic-bezier(.7,0,.2,1) both;mix-blend-mode:normal}
+@keyframes shut{to{opacity:.3;transform:scale(.96)}}
+@keyframes open{from{clip-path:inset(50% 0 round 50%)}to{clip-path:inset(0 round 0)}}
+@media(prefers-reduced-motion:reduce){@view-transition{navigation:none}}
